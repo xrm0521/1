@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 enum WenxiPage: String, CaseIterable, Identifiable {
     case home, discover, transfers, mine
