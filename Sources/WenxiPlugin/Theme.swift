@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// 简洁主题：系统背景 + 一个主色，无渐变、无重阴影、无毛玻璃（延迟与花哨的来源）。
 enum WenxiTheme {
