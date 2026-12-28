@@ -1,44 +1,48 @@
 name: Build Wenxi plugin
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
 permissions:
   contents: write
+
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
       - name: Select newest Xcode 16
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode_16.[0-9]*.app 2>/dev/null | tail -n 1)
           if [ -z "$XCODE_APP" ]; then XCODE_APP=$(ls -d /Applications/Xcode_16.app 2>/dev/null | head -n 1); fi
           if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
           xcodebuild -version
-      - name: Clone Gnoix (PluginKit sources)
-        run: git clone --depth 1 https://github.com/oilycn/Gnoix.git Gnoix
-      - name: Install xcodegen
-        run: brew install xcodegen
-      - name: Generate Xcode project
-        run: xcodegen generate
-      - name: Build framework
+
+      - name: Download original Wenxi wrapper source
         run: |
-          xcodebuild -project WenxiPlugin.xcodeproj -scheme WenxiPlugin -sdk iphoneos -configuration Release -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO build
-      - name: Package .gnoixplugin
+          curl -L --fail --retry 3 -o /tmp/wenxi-src.zip "https://aka.doubaocdn.com/s/VT8sHSPeum"
+          rm -rf /tmp/wenxi-src
+          unzip -q /tmp/wenxi-src.zip -d /tmp/wenxi-src
+          ls -lh "/tmp/wenxi-src/文析助手Gnoix插件源码/vendor"
+
+      - name: Build wrapper plugin
         run: |
-          rm -rf wenxi.gnoixplugin && mkdir wenxi.gnoixplugin
-          cp -R DerivedData/Build/Products/Release-iphoneos/WenxiPlugin.framework wenxi.gnoixplugin/
-          cp manifest.json wenxi.gnoixplugin/
-          ditto -c -k --keepParent wenxi.gnoixplugin wenxi.gnoixplugin.zip
-          ls -lh wenxi.gnoixplugin.zip
+          cd "/tmp/wenxi-src/文析助手Gnoix插件源码"
+          bash scripts/build.sh
+          cp dist/wenxi.gnoixplugin "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
+          ls -lh "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
+
       - uses: actions/upload-artifact@v4
         with:
           name: wenxi.gnoixplugin
-          path: wenxi.gnoixplugin.zip
+          path: wenxi.gnoixplugin
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0 wenxi.gnoixplugin.zip --title "Wenxi plugin v0.1.0" --notes "Gnoix plugin build" || gh release upload v0.1.0 wenxi.gnoixplugin.zip --clobber
+          gh release create v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi plugin v0.2.0" --notes "Original Wenxi IPA wrapper build" || gh release upload v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
