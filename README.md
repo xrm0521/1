@@ -57,3 +57,5 @@ WenxiPlugin scheme，把产物 framework 和 manifest.json 打包成
 <!-- retrigger fix build -->
 
 <!-- retrigger fix build 2 -->
+
+<!-- retrigger 3 -->
