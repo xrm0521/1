@@ -1,0 +1,39 @@
+name: Build Wenxi plugin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode 16
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_16.[0-9]*.app 2>/dev/null | tail -n 1)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(ls -d /Applications/Xcode_16.app 2>/dev/null | head -n 1); fi
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
+          xcodebuild -version
+      - name: Clone Gnoix (PluginKit sources)
+        run: git clone --depth 1 https://github.com/oilycn/Gnoix.git Gnoix
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build framework
+        run: |
+          xcodebuild -project WenxiPlugin.xcodeproj -scheme WenxiPlugin -sdk iphoneos -configuration Release -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO build
+      - name: Package .gnoixplugin
+        run: |
+          rm -rf wenxi.gnoixplugin && mkdir wenxi.gnoixplugin
+          cp -R DerivedData/Build/Products/Release-iphoneos/WenxiPlugin.framework wenxi.gnoixplugin/
+          cp manifest.json wenxi.gnoixplugin/
+          ditto -c -k --keepParent wenxi.gnoixplugin wenxi.gnoixplugin.zip
+          ls -lh wenxi.gnoixplugin.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wenxi.gnoixplugin
+          path: wenxi.gnoixplugin.zip
