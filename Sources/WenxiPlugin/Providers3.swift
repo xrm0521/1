@@ -21,11 +21,21 @@ func aes128(_ data: Data, key: [UInt8], iv: [UInt8]?, encrypt: Bool) -> Data? {
     let options = CCOptions(kCCOptionPKCS7Padding) | (iv == nil ? CCOptions(kCCOptionECBMode) : 0)
     var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128)
     var outLen = 0
-    let status = CCCrypt(encrypt ? CCOperation(kCCEncrypt) : CCOperation(kCCDecrypt),
-                         CCAlgorithm(kCCAlgorithmAES), options,
+    let input = [UInt8](data)
+    let operation = encrypt ? CCOperation(kCCEncrypt) : CCOperation(kCCDecrypt)
+    // [UInt8]? 不能隐式转 UnsafeRawPointer?，iv 有无分开传
+    let status: CCCryptorStatus
+    if let iv {
+        status = CCCrypt(operation, CCAlgorithm(kCCAlgorithmAES), options,
                          key, key.count, iv,
-                         [UInt8](data), data.count,
+                         input, input.count,
                          &out, out.count, &outLen)
+    } else {
+        status = CCCrypt(operation, CCAlgorithm(kCCAlgorithmAES), options,
+                         key, key.count, nil,
+                         input, input.count,
+                         &out, out.count, &outLen)
+    }
     guard status == kCCSuccess else { return nil }
     return Data(out.prefix(outLen))
 }
