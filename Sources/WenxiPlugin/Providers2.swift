@@ -153,9 +153,10 @@ final class XunleiProvider: ShareProvider {
             throw fail("迅雷转存失败（登录可能已失效，请重新登录）")
         }
         let folderID = jsonString(folder, "id")
+        let makeAuthHeaders = authHeaders
         defer {
             Task {
-                let h = (try? await authHeaders(action: "POST:/drive/v1/files:batchDelete")) ?? [:]
+                let h = (try? await makeAuthHeaders("POST:/drive/v1/files:batchDelete")) ?? [:]
                 _ = try? await self.http.postJSON(
                     URL(string: "https://api-pan.xunlei.com/drive/v1/files:batchDelete")!,
                     referer: referer, object: ["ids": [folderID], "space": ""], headers: h)
