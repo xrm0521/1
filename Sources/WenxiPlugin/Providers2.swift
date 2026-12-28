@@ -400,17 +400,20 @@ enum BigInt {
         // 32 肢乘积后逐位约减（简单但够用：65537 次方只需 17 次乘法）
         var product = [UInt64](repeating: 0, count: 32)
         for i in 0..<16 where a[i] != 0 {
-            var carry: UInt128 = 0
+            // UInt128 是 iOS 18+ 类型，部署目标 iOS 16 不能用，改全宽乘法+进位
+            var carry: UInt64 = 0
             for j in 0..<16 {
-                let cur = UInt128(product[i + j]) + UInt128(a[i]) * UInt128(b[j]) + carry
-                product[i + j] = UInt64(truncatingIfNeeded: cur)
-                carry = cur >> 64
+                let (hi, lo) = a[i].multipliedFullWidth(by: b[j])
+                let (s1, o1) = product[i + j].addingReportingOverflow(lo)
+                let (s2, o2) = s1.addingReportingOverflow(carry)
+                product[i + j] = s2
+                carry = hi &+ (o1 ? 1 : 0) &+ (o2 ? 1 : 0)
             }
             var k = i + 16
             while carry > 0 && k < 32 {
-                let cur = UInt128(product[k]) + carry
-                product[k] = UInt64(truncatingIfNeeded: cur)
-                carry = cur >> 64
+                let (s, o) = product[k].addingReportingOverflow(carry)
+                product[k] = s
+                carry = o ? 1 : 0
                 k += 1
             }
         }
