@@ -45,7 +45,8 @@ final class XunleiProvider: ShareProvider {
             "client_id": Self.clientID, "device_id": deviceID, "action": action,
             "captcha_token": "",
             "meta": ["client_version": Self.version, "package_name": "pan.xunlei.com",
-                     "timestamp": timestamp, "captcha_sign": "1." + d, "user_id": ""],
+                     "timestamp": timestamp, "captcha_sign": "1." + d,
+                     "user_id": ""] as [String: Any],
         ]
         let resp = try await http.postJSON(
             URL(string: "https://xluser-ssl.xunlei.com/v1/shield/captcha/init")!,
@@ -155,7 +156,7 @@ final class XunleiProvider: ShareProvider {
         defer {
             Task {
                 let h = (try? await authHeaders(action: "POST:/drive/v1/files:batchDelete")) ?? [:]
-                _ = try? await http.postJSON(
+                _ = try? await self.http.postJSON(
                     URL(string: "https://api-pan.xunlei.com/drive/v1/files:batchDelete")!,
                     referer: referer, object: ["ids": [folderID], "space": ""], headers: h)
             }
@@ -580,7 +581,7 @@ final class TianyiProvider: ShareProvider {
         var direct = jsonString(json, "fileDownloadUrl")
             .replacingOccurrences(of: "&amp;", with: "&")
         if direct.hasPrefix("http://download.cloud.189.cn") {
-            direct = "https://" + direct.dropFirst("http://".count)
+            direct = "https://" + String(direct.dropFirst("http://".count))
         }
         guard let url = URL(string: direct) else { throw fail("天翼未返回下载地址") }
         var resolved = item
@@ -611,13 +612,13 @@ final class C139Provider: ShareProvider {
         var rng = SystemRandomNumberGenerator()
         let iv = (0..<16).map { _ in UInt8.random(in: 0...255, using: &rng) }
         let data = Array(plain.utf8)
-        var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128)
+        var out = [UInt8](repeating: 0, count: data.count + Int(kCCBlockSizeAES128))
         var outLength = 0
         let status = CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES),
                              CCOptions(kCCOptionPKCS7Padding),
                              Self.aesKey, Self.aesKey.count, iv,
                              data, data.count, &out, out.count, &outLength)
-        guard status == kCCSuccess else { return "" }
+        guard status == CCCryptorStatus(kCCSuccess) else { return "" }
         return Data(iv + out[0..<outLength]).base64EncodedString()
     }
 
@@ -625,14 +626,14 @@ final class C139Provider: ShareProvider {
         guard let raw = Data(base64Encoded: base64), raw.count > 16 else { return nil }
         let iv = Array(raw[0..<16])
         let cipher = Array(raw[16...])
-        var out = [UInt8](repeating: 0, count: cipher.count + kCCBlockSizeAES128)
+        var out = [UInt8](repeating: 0, count: cipher.count + Int(kCCBlockSizeAES128))
         var outLength = 0
         let status = CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES),
                              CCOptions(kCCOptionPKCS7Padding),
                              Self.aesKey, Self.aesKey.count, iv,
                              cipher, cipher.count, &out, out.count, &outLength)
-        guard status == kCCSuccess else { return nil }
-        return String(bytes: out[0..<outLength], encoding: .utf8)
+        guard status == CCCryptorStatus(kCCSuccess) else { return nil }
+        return String(bytes: Array(out[0..<outLength]), encoding: .utf8)
     }
 
     private func call(_ path: String, plainObject: [String: Any],
@@ -712,15 +713,17 @@ final class C139Provider: ShareProvider {
         var items: [CloudItem] = []
         var title = "移动云盘分享"
         for page in 1...10 {
-            let json = try await call("IOutLink/getOutLinkInfoV6", plainObject: [
+            let plain: [String: Any] = [
                 "getOutLinkInfoReq": [
                     "account": account(), "linkID": id,
                     "passwd": link.extractCode ?? "",
                     "caSrt": 1, "coSrt": 1, "srtDr": 0,
                     "bNum": page, "pCaID": parentID == "0" ? "root" : parentID,
                     "eNum": 200,
-                ],
-            ], signed: authorization() != nil)
+                ] as [String: Any],
+            ]
+            let json = try await call("IOutLink/getOutLinkInfoV6", plainObject: plain,
+                                      signed: authorization() != nil)
             guard let data = json["data"] as? [String: Any] else { break }
             for j in (data["caLst"] as? [[String: Any]]) ?? [] {
                 items.append(CloudItem(id: jsonString(j, "caID"),
@@ -750,19 +753,20 @@ final class C139Provider: ShareProvider {
         guard let id = linkID(from: link.url) else { throw fail("移动云盘分享链接无效") }
         let account = account()
         // 1) 转存到根目录（文析用临时目录，插件简化为根目录转存后取链）
-        let create = try await call("IBatchOprTask/createOuterLinkBatchOprTask",
-                                    plainObject: [
+        let createPlain: [String: Any] = [
             "createOuterLinkBatchOprTaskReq": [
                 "msisdn": account, "ownerAccount": "", "taskType": 1,
                 "taskInfo": [
                     "contentInfoList": ["/\(item.id)"], "catalogInfoList": [String](),
                     "newCatalogID": "root", "linkID": id,
                     "newCatalogName": "文析助手转存", "needPassword": true,
-                ],
+                ] as [String: Any],
                 "linkID": id, "needPassword": true,
-            ],
-            "commonAccountInfo": ["account": account, "accountType": 1],
-        ], signed: true)
+            ] as [String: Any],
+            "commonAccountInfo": ["account": account, "accountType": 1] as [String: Any],
+        ]
+        let create = try await call("IBatchOprTask/createOuterLinkBatchOprTask",
+                                    plainObject: createPlain, signed: true)
         guard let createData = create["data"] as? [String: Any],
               !jsonString(createData, "taskID").isEmpty else {
             throw fail("移动云盘转存任务创建失败")
@@ -771,13 +775,15 @@ final class C139Provider: ShareProvider {
         var newID = ""
         for _ in 0..<30 {
             try await Task.sleep(nanoseconds: 1_000_000_000)
-            let query = try await call("IBatchOprTask/queryBatchOprTaskDetail",
-                                       plainObject: [
+            let queryPlain: [String: Any] = [
                 "queryBatchOprTaskDetailReq": [
                     "taskID": taskID, "msisdn": account,
-                    "commonAccountInfo": ["account": account, "accountType": 1],
-                ],
-            ], signed: true)
+                    "commonAccountInfo": ["account": account,
+                                          "accountType": 1] as [String: Any],
+                ] as [String: Any],
+            ]
+            let query = try await call("IBatchOprTask/queryBatchOprTaskDetail",
+                                       plainObject: queryPlain, signed: true)
             guard let data = query["data"] as? [String: Any],
                   let task = data["batchOprTask"] as? [String: Any] else { continue }
             if jsonInt(task, "taskStatus") == 2 {
