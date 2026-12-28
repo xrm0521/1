@@ -454,7 +454,7 @@ final class ChunkedDownload: NSObject, URLSessionDataDelegate {
     private var downloaded: Int64 = 0
     private var chunkDone: [Bool] = []
     private var chunkBytes: [Int64] = []
-    private var running: [Int: URLSessionDataTask] = [:] // taskIdentifier -> chunk index
+    private var running: [Int: Int] = [:] // taskIdentifier -> chunk index
     private var fileHandle: FileHandle?
     private var paused = false
     private var cancelled = false
