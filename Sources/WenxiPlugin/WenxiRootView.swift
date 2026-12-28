@@ -13,7 +13,7 @@ enum WenxiPage: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .home: return "house.fill"
+        case .home: return "house"
         case .discover: return "safari"
         case .transfers: return "arrow.down.circle"
         case .mine: return "person"
@@ -21,12 +21,14 @@ enum WenxiPage: String, CaseIterable, Identifiable {
     }
 }
 
-/// 根视图：刻意不做底部 Tab 栏（宿主 Gnoix 底部已有 Tab 栏，避免重叠）。
-/// 导航 = 右下角悬浮按钮，点开向上展开圆角菜单，样式对齐红果插件截图。
+/// 根视图：不用底部 Tab 栏（宿主 Gnoix 底部已有 Tab 栏，避免重叠）。
+/// 导航 = 右下角悬浮按钮展开菜单；按钮在宿主栏上方，内容底部留白，不挡操作。
+/// 无弹簧/毛玻璃/重阴影动画，点击即时响应。
 struct WenxiRootView: View {
     @State private var page: WenxiPage
     @State private var menuOpen = false
     @StateObject private var transfers = TransferStore()
+    @StateObject private var homeState = HomeState()
 
     init(initialPage: WenxiPage = .home) { _page = State(initialValue: initialPage) }
 
@@ -36,86 +38,85 @@ struct WenxiRootView: View {
 
             Group {
                 switch page {
-                case .home: HomePage(transfers: transfers)
-                case .discover: DiscoverPage()
+                case .home: HomePage(state: homeState, transfers: transfers)
+                case .discover: DiscoverPage { linkText in
+                    homeState.linkText = linkText
+                    page = .home
+                    homeState.parse()
+                }
                 case .transfers: TransfersPage(transfers: transfers)
-                case .mine: MinePage()
+                case .mine: MinePage { linkText in
+                    homeState.linkText = linkText
+                    page = .home
+                    homeState.parse()
+                }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.opacity)
 
             if menuOpen {
-                Color.black.opacity(0.08)
+                Color.black.opacity(0.12)
                     .ignoresSafeArea()
-                    .onTapGesture { closeMenu() }
-                    .transition(.opacity)
+                    .onTapGesture { menuOpen = false }
             }
 
-            VStack(alignment: .trailing, spacing: 14) {
+            VStack(alignment: .trailing, spacing: 12) {
                 if menuOpen { menuCard }
                 floatingButton
             }
-            // 悬浮按钮抬离底部，给宿主 Tab 栏留净空，永不重叠
             .padding(.trailing, 18)
-            .padding(.bottom, 26)
+            .padding(.bottom, 28) // 抬离宿主底部 Tab 栏，永不重叠
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: menuOpen)
-        .animation(.easeInOut(duration: 0.22), value: page)
     }
 
     private var menuCard: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             ForEach(WenxiPage.allCases) { item in
                 Button {
                     page = item
-                    closeMenu()
+                    menuOpen = false
                 } label: {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 26)
-                        Text(item.title)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.system(size: 18))
+                            .frame(width: 24)
+                        Text(item.title).font(.system(size: 16))
                         Spacer()
+                        if page == item {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
                     }
                     .foregroundStyle(page == item ? WenxiTheme.accent : WenxiTheme.ink)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 13)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(page == item ? WenxiTheme.accentSoft : Color.clear)
-                    )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if item != WenxiPage.allCases.last {
+                    Divider().padding(.leading, 52)
+                }
             }
         }
-        .padding(8)
-        .frame(width: 196)
-        .background(.ultraThinMaterial)
-        .background(Color.white.opacity(0.72))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.16), radius: 24, x: 0, y: 10)
-        .transition(.scale(scale: 0.82, anchor: .bottomTrailing).combined(with: .opacity))
+        .frame(width: 190)
+        .background(WenxiTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(WenxiTheme.separator, lineWidth: 0.5))
     }
 
     private var floatingButton: some View {
         Button {
             menuOpen.toggle()
         } label: {
-            Image(systemName: menuOpen ? "xmark" : page.icon)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(WenxiTheme.accent)
-                .frame(width: 62, height: 62)
-                .background(.ultraThinMaterial)
-                .background(Color.white.opacity(0.8))
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .shadow(color: .black.opacity(0.14), radius: 18, x: 0, y: 8)
+            Image(systemName: menuOpen ? "xmark" : "line.3.horizontal")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(WenxiTheme.accent)
+                .clipShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("文析导航菜单")
     }
-
-    private func closeMenu() { menuOpen = false }
 }
