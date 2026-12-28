@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 // 文析 Gnoix 插件核心：链接识别、HTTP、凭据存储、下载传输。
 // 解析协议移植自开源项目 文析助手 AsterLink (z7786/wenxi, AGPL-3.0)，本插件同为 AGPL-3.0。
