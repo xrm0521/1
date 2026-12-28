@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import WebKit
 #if canImport(UIKit)
 import UIKit
