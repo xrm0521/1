@@ -19,7 +19,7 @@ func sha256Hex(_ s: String) -> String {
 /// AES-128（ECB 或 CBC，PKCS7）。key/iv 为原始字节。
 func aes128(_ data: Data, key: [UInt8], iv: [UInt8]?, encrypt: Bool) -> Data? {
     let options = CCOptions(kCCOptionPKCS7Padding) | (iv == nil ? CCOptions(kCCOptionECBMode) : 0)
-    var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128)
+    var out = [UInt8](repeating: 0, count: data.count + Int(kCCBlockSizeAES128))
     var outLen = 0
     let input = [UInt8](data)
     let operation = encrypt ? CCOperation(kCCEncrypt) : CCOperation(kCCDecrypt)
@@ -36,7 +36,7 @@ func aes128(_ data: Data, key: [UInt8], iv: [UInt8]?, encrypt: Bool) -> Data? {
                          input, input.count,
                          &out, out.count, &outLen)
     }
-    guard status == kCCSuccess else { return nil }
+    guard status == CCCryptorStatus(kCCSuccess) else { return nil }
     return Data(out.prefix(outLen))
 }
 
@@ -198,7 +198,7 @@ final class BaiduProvider: ShareProvider {
                      "local_ctime": stamp, "local_mtime": stamp])
         defer {
             Task {
-                _ = try? await http.postForm(
+                _ = try? await self.http.postForm(
                     URL(string: "https://pan.baidu.com/api/filemanager?\(query)&async=0&onnest=fail&opera=delete&newVerify=1")!,
                     referer: referer, fields: ["filelist": "[\"\(tempDir)\"]"])
             }
@@ -345,8 +345,9 @@ final class AliyunProvider: ShareProvider {
             let info = try? await http.postJSON(
                 URL(string: "https://api.aliyundrive.com/adrive/v3/share_link/get_share_by_anonymous")!,
                 object: ["share_id": shareID], headers: headers())
-            if let name = info?.json.map({ jsonString($0, "share_name") }), !name.isEmpty {
-                title = name
+            if let infoJSON = info?.json {
+                let name = jsonString(infoJSON, "share_name")
+                if !name.isEmpty { title = name }
             }
         }
         let note = tokenJSON(provider: .aliyun)["access_token"] == nil
@@ -410,7 +411,7 @@ final class AliyunProvider: ShareProvider {
         let folderID = jsonString(folder, "file_id")
         defer {
             Task {
-                _ = try? await http.postJSON(
+                _ = try? await self.http.postJSON(
                     URL(string: "https://api.aliyundrive.com/v2/recyclebin/trash")!,
                     object: ["drive_id": driveID, "file_id": folderID], headers: auth)
             }
@@ -441,16 +442,22 @@ final class AliyunProvider: ShareProvider {
             let token = try await shareToken(shareID: shareID, code: link.extractCode)
             var batchHeaders = auth
             batchHeaders["X-Share-Token"] = token
+            let batchBody: [String: Any] = [
+                "share_id": shareID, "file_id": item.id,
+                "to_drive_id": driveID, "to_parent_file_id": folderID,
+                "auto_rename": true,
+            ]
+            let batchRequest: [String: Any] = [
+                "id": "0", "method": "POST", "url": "/file/copy",
+                "headers": ["Content-Type": "application/json"] as [String: Any],
+                "body": batchBody,
+            ]
+            let batchObject: [String: Any] = [
+                "resource": "file", "requests": [batchRequest],
+            ]
             let batchResp = try await http.postJSON(
                 URL(string: "https://api.aliyundrive.com/adrive/v4/batch")!,
-                object: ["resource": "file",
-                         "requests": [["id": "0", "method": "POST", "url": "/file/copy",
-                                       "headers": ["Content-Type": "application/json"],
-                                       "body": ["share_id": shareID, "file_id": item.id,
-                                                "to_drive_id": driveID,
-                                                "to_parent_file_id": folderID,
-                                                "auto_rename": true]]]],
-                headers: batchHeaders)
+                object: batchObject, headers: batchHeaders)
             if let json = batchResp.json,
                let responses = json["responses"] as? [[String: Any]],
                let body = responses.first?["body"] as? [String: Any] {
@@ -665,8 +672,8 @@ final class QuarkUCProvider: ShareProvider {
         let folderID = jsonString(createData, "fid")
         defer {
             Task {
-                _ = try? await http.postJSON(
-                    URL(string: "\(base)/1/clouddrive/file/delete?\(commonQuery)&uc_param_str=")!,
+                _ = try? await self.http.postJSON(
+                    URL(string: "\(self.base)/1/clouddrive/file/delete?\(self.commonQuery)&uc_param_str=")!,
                     object: ["action_type": 2, "filelist": [folderID],
                              "exclude_fids": [String]()],
                     headers: h)
@@ -863,12 +870,13 @@ final class PikPakProvider: ShareProvider {
             throw fail("PikPak 转存失败（登录可能已失效，请重新登录）")
         }
         let folderID = jsonString(folder, "id")
+        let deleteHeaders = authHeaders()
         defer {
             Task {
-                _ = try? await http.postJSON(
+                _ = try? await self.http.postJSON(
                     URL(string: "https://api-drive.mypikpak.com/drive/v1/files:batchDelete")!,
                     referer: referer, object: ["ids": [folderID], "space": ""],
-                    headers: authHeaders())
+                    headers: deleteHeaders)
             }
         }
         // 转存
@@ -943,12 +951,16 @@ final class GuangyaProvider: ShareProvider {
     }
 
     private func headers(access: String = "") -> [String: String] {
+        let did = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let traceID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let spanID = String(UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            .lowercased().prefix(16))
         var h = ["Accept": "application/json, text/plain, */*",
                  "Origin": "https://www.guangyapan.com",
                  "Referer": "https://www.guangyapan.com/",
-                 "did": UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
+                 "did": did,
                  "dt": "4",
-                 "traceparent": "00-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())-\(String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16)))-01"]
+                 "traceparent": "00-\(traceID)-\(spanID)-01"]
         if !access.isEmpty { h["Authorization"] = "Bearer \(access)" }
         return h
     }
