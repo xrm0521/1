@@ -1,0 +1,1 @@
+{"apiVersion":1,"author":"Tentacion","binaryPath":"WenxiPlugin.framework/WenxiPlugin","details":"文析助手 Gnoix 插件版（SwiftUI 重写 MVP）：网盘链接解析、资源搜索、传输管理。灵感与功能参考开源项目 AsterLink/文析助手 (AGPL-3.0)。","entryClass":"WenxiPluginEntry","id":"wenxi","minIOSVersion":"16.0","name":"文析","version":"0.1.0"}
