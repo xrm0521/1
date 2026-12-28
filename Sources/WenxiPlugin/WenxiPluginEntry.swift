@@ -24,7 +24,7 @@ public final class WenxiModule: GnoixModule {
         title: "文析",
         iconSystemName: "link.circle.fill",
         order: 140,
-        version: "0.1.0"
+        version: "0.2.0"
     )
     public static var capabilities: Set<GnoixCapability> = [.largeCache, .localNetwork]
 
@@ -43,8 +43,9 @@ public final class WenxiModule: GnoixModule {
 
 enum WenxiStorage {
     static var dataDirectory: URL?
+    static var dataDirectoryOrTemp: URL { dataDirectory ?? FileManager.default.temporaryDirectory }
     static var downloadsDirectory: URL {
-        let base = dataDirectory ?? FileManager.default.temporaryDirectory
+        let base = dataDirectoryOrTemp
         let dir = base.appendingPathComponent("Downloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
