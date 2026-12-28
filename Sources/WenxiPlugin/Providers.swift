@@ -347,7 +347,7 @@ struct LanzouPage {
                 let label = m[2].replacingOccurrences(of: #"<[^>]+>"#, with: "",
                                                       options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                return (m[1], label.isEmpty ? "子文件夹" : label)
+                return (url: m[1], name: label.isEmpty ? "子文件夹" : label)
             }
     }
 
