@@ -411,7 +411,8 @@ final class WopanProvider: ShareProvider {
         let sign = md5Hex("\(key)\(resTime)\(reqSeq)\(channel)")
         let payload: [String: Any] = [
             "header": ["key": key, "resTime": resTime, "reqSeq": reqSeq,
-                       "channel": channel, "sign": sign, "version": ""],
+                       "channel": channel, "sign": sign,
+                       "version": ""] as [String: Any],
             "body": body,
         ]
         var h = ["Origin": Self.origin,
@@ -488,7 +489,7 @@ final class WopanProvider: ShareProvider {
             headers: ["Accesstoken": access, "Origin": "https://pan.wo.cn",
                       "Referer": "https://pan.wo.cn/"])
         if let encrypted = data as? String {
-            return decryptData(encrypted, key: String(access.prefix(16))) ?? [:]
+            return decryptData(encrypted, key: String(access.prefix(16))) ?? [String: Any]()
         }
         return data
     }
@@ -577,18 +578,20 @@ final class WeiyunProvider: ShareProvider {
             "major_version": 3, "minor_version": 3, "fix_version": 3,
             "wx_openid": "", "user_flag": 0,
         ]
+        let tokenInfo: [String: Any] = ["token_type": 0, "login_key_type": 1,
+                                        "login_key_value": ""]
+        let extHead: [String: Any] = [
+            "token_info": tokenInfo,
+            "language_info": ["language_type": 2052] as [String: Any],
+        ]
+        let shareBody: [String: Any] = [
+            "share_pwd": link.extractCode ?? "", "share_key": key,
+        ]
         let reqBody: [String: Any] = [
             "ReqMsg_body": [
-                "ext_req_head": [
-                    "token_info": ["token_type": 0, "login_key_type": 1,
-                                   "login_key_value": ""],
-                    "language_info": ["language_type": 2052],
-                ],
-                ".weiyun.WeiyunShareViewMsgReq_body": [
-                    "share_pwd": link.extractCode ?? "",
-                    "share_key": key,
-                ],
-            ],
+                "ext_req_head": extHead,
+                ".weiyun.WeiyunShareViewMsgReq_body": shareBody,
+            ] as [String: Any],
         ]
         func jsonText(_ object: [String: Any]) -> String {
             (try? JSONSerialization.data(withJSONObject: object))
