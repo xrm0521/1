@@ -482,7 +482,7 @@ final class ChunkedDownload: NSObject, URLSessionDataDelegate {
     }
 
     func start() {
-        Task { await probeAndStart() }
+        Task { await self.probeAndStart() }
     }
 
     private func makeRequest(range: ClosedRange<Int64>? = nil) -> URLRequest {
