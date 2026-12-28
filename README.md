@@ -49,3 +49,5 @@ WenxiPlugin scheme，把产物 framework 和 manifest.json 打包成
 分发时须附源码。Gnoix 本体同为 AGPL-3.0。
 网盘解析能力受各平台接口与风控影响，不保证长期可用；
 请只下载你有权下载的文件。
+
+<!-- 重新触发构建：上一轮 macOS runner 排队 15 分钟后被取消，未执行任何步骤 -->
