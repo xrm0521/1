@@ -33,6 +33,12 @@ private func c_create_flutter_vc(_ engine: UnsafeMutableRawPointer?) -> UnsafeMu
 @_silgen_name("wenxi_last_error")
 private func c_last_error() -> UnsafePointer<CChar>?
 
+@_silgen_name("wenxi_preload_library")
+private func c_preload_library(_ path: UnsafePointer<CChar>?) -> Int32
+
+@_silgen_name("wenxi_registration_mode")
+private func c_registration_mode() -> UnsafePointer<CChar>?
+
 private func wenxiLastError() -> String {
     guard let ptr = c_last_error() else { return "" }
     return String(cString: ptr)
@@ -263,6 +269,20 @@ final class WenxiHostViewController: UIViewController {
         }
         wenxiStep("dlopen ok")
 
+        // Dart native asset objective_c（path_provider 等 foundation 插件
+        // 依赖）由 VM 用相对路径 dlopen，嵌套插件目录里可能找不到，
+        // 启动期 getApplicationSupportDirectory 抛通用异常进恢复页。
+        // 先按全路径预加载进进程。
+        let objectiveC = frameworksDir
+            .appendingPathComponent("objective_c.framework/objective_c")
+        if fm.fileExists(atPath: objectiveC.path) {
+            let ok = objectiveC.path.withCString { c_preload_library($0) }
+            wenxiStep(ok != 0 ? "preload objective_c ok"
+                              : "preload objective_c failed: \(wenxiLastError())")
+        } else {
+            wenxiStep("objective_c missing at \(objectiveC.path)")
+        }
+
         let projectPointer = appFrameworkDir.path.withCString { c_create_dart_project($0) }
         guard let projectPointer else {
             showError("无法创建 Flutter Dart 工程。\(wenxiLastError())")
@@ -304,7 +324,8 @@ final class WenxiHostViewController: UIViewController {
         wenxiStep("register plugins/channels")
         if let bridgePointer = c_setup_flutter_bridge(enginePointer, delegatePointer) {
             bridgeObject = Unmanaged<AnyObject>.fromOpaque(bridgePointer).takeRetainedValue()
-            wenxiStep("register ok")
+            let mode = c_registration_mode().map { String(cString: $0) } ?? "?"
+            wenxiStep("register ok mode=\(mode)")
         } else {
             showError("注册 Flutter 插件失败：\(wenxiLastError())")
             return
