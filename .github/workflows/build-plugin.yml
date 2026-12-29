@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-wenxi-plugin
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -34,10 +38,11 @@ jobs:
       - name: Build wrapper plugin
         run: |
           cd "/tmp/wenxi-src/文析助手Gnoix插件源码"
-          sed -i '' 's/((id (\*)(id, SEL, id))objc_msgSend)(obj, sel);/((id (*)(id, SEL, id))objc_msgSend)(obj, sel, arg);/' Sources/ObjCShim.m
-          sed -i '' 's/(id)delegate/(__bridge id)delegate/g' Sources/ObjCShim.m
-          grep -n "objc_msgSend)(obj, sel, arg" Sources/ObjCShim.m
           cp "$GITHUB_WORKSPACE/convert_runner.py" scripts/convert_runner.py
+          cp "$GITHUB_WORKSPACE/wenxi-wrapper/WenxiPlugin.swift" Sources/WenxiPlugin.swift
+          cp "$GITHUB_WORKSPACE/wenxi-wrapper/ObjCShim.m" Sources/ObjCShim.m
+          grep -n "objc_msgSend)(obj, sel, arg" Sources/ObjCShim.m
+          grep -n "wenxi_last_error" Sources/ObjCShim.m Sources/WenxiPlugin.swift
           set -o pipefail
           bash scripts/build.sh 2>&1 | tee /tmp/build.log
           grep -n "segment-index patches" /tmp/build.log
@@ -53,4 +58,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.1 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi original IPA wrapper v0.2.1" || gh release upload v0.2.1 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
+          gh release create v0.2.2 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi original IPA wrapper v0.2.2" || gh release upload v0.2.2 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -n 400 /tmp/build.log > build-log-tail.txt || echo "no build log" > build-log-tail.txt
+          gh release create build-logs build-log-tail.txt --repo "$GITHUB_REPOSITORY" --title "Build logs" || gh release upload build-logs build-log-tail.txt --repo "$GITHUB_REPOSITORY" --clobber
