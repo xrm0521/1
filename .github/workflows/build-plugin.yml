@@ -32,7 +32,11 @@ jobs:
       - name: Build wrapper plugin
         run: |
           cd "/tmp/wenxi-src/文析助手Gnoix插件源码"
-          bash scripts/build.sh
+          sed -i '' 's/((id (\*)(id, SEL, id))objc_msgSend)(obj, sel);/((id (*)(id, SEL, id))objc_msgSend)(obj, sel, arg);/' Sources/ObjCShim.m
+          sed -i '' 's/(id)delegate/(__bridge id)delegate/g' Sources/ObjCShim.m
+          grep -n "objc_msgSend)(obj, sel, arg" Sources/ObjCShim.m
+          set -o pipefail
+          bash scripts/build.sh 2>&1 | tee /tmp/build.log
           cp dist/wenxi.gnoixplugin "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
           ls -lh "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
 
@@ -45,4 +49,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi plugin v0.2.0" --notes "Original Wenxi IPA wrapper build" || gh release upload v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
+          gh release create v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi plugin v0.2.0"
