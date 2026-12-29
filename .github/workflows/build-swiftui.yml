@@ -1,0 +1,68 @@
+name: Build Wenxi SwiftUI plugin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Select newest Xcode 16
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_16.[0-9]*.app 2>/dev/null | tail -n 1)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(ls -d /Applications/Xcode_16.app 2>/dev/null | head -n 1); fi
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
+          xcodebuild -version
+
+      - name: Clone Gnoix (PluginKit sources)
+        run: git clone --depth 1 https://github.com/oilycn/Gnoix.git Gnoix
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build framework (generic iOS device, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project WenxiPlugin.xcodeproj \
+            -scheme WenxiPlugin \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee /tmp/build-swiftui.log
+
+      - name: Package .gnoixplugin
+        run: |
+          FW=DerivedData/Build/Products/Release-iphoneos/WenxiPlugin.framework
+          test -f "$FW/WenxiPlugin"
+          test -f "$FW/Info.plist"
+          lipo -info "$FW/WenxiPlugin"
+          rm -rf stage wenxi-swift.gnoixplugin
+          mkdir stage
+          cp -R "$FW" stage/
+          python3 -c "import json; m=json.load(open('manifest.json')); m['id']='wenxi2'; m['name']='文析轻量版'; json.dump(m, open('stage/manifest.json','w'), ensure_ascii=False)"
+          cat stage/manifest.json
+          (cd stage && zip -q -r -y ../wenxi-swift.gnoixplugin .)
+          unzip -l wenxi-swift.gnoixplugin | head -n 20
+          ls -lh wenxi-swift.gnoixplugin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wenxi-swift.gnoixplugin
+          path: wenxi-swift.gnoixplugin
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create swift-v0.2.0 wenxi-swift.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi SwiftUI rewrite v0.2.0" || gh release upload swift-v0.2.0 wenxi-swift.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
