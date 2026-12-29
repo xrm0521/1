@@ -144,7 +144,7 @@ static void wx_register_fallback_native_channel(id engine) {
                 // FlutterMethodNotImplemented is an extern constant in
                 // Flutter.framework, not a class.
                 void *symbol = dlsym(RTLD_DEFAULT, "FlutterMethodNotImplemented");
-                result(symbol ? *(id *)symbol : nil);
+                result(symbol ? (__bridge id)(*(void *const *)symbol) : nil);
             }
         };
         SEL setHandler = sel_registerName("setMethodCallHandler:");
