@@ -288,6 +288,19 @@ final class WenxiHostViewController: UIViewController {
             wenxiStep("app delegate missing: \(wenxiLastError())")
         }
 
+        // 必须先 run 引擎，再注册插件/设 message handler：
+        // Flutter 对未 run 的引擎 setMessageHandler 直接抛
+        // NSInternalInconsistencyException（v0.2.2 真机报错）。
+        // implicit engine 流程里框架也是先 run 再回调
+        // didInitializeImplicitFlutterEngine:，这里手动复刻该顺序。
+        wenxiStep("run engine")
+        let runResult = "main".withCString { c_run_engine(enginePointer, $0) }
+        guard runResult != 0 else {
+            showError("Flutter 引擎启动失败。\(wenxiLastError())")
+            return
+        }
+        wenxiStep("engine running")
+
         wenxiStep("register plugins/channels")
         if let bridgePointer = c_setup_flutter_bridge(enginePointer, delegatePointer) {
             bridgeObject = Unmanaged<AnyObject>.fromOpaque(bridgePointer).takeRetainedValue()
@@ -297,8 +310,6 @@ final class WenxiHostViewController: UIViewController {
             return
         }
 
-        // 先建 FlutterViewController 并挂到层级，再启动引擎，
-        // 与原 App 的 implicit engine 流程一致（Dart main 运行时已有 view）。
         wenxiStep("create flutter vc")
         guard let vcPointer = c_create_flutter_vc(enginePointer) else {
             showError("无法创建 Flutter 页面。\(wenxiLastError())")
@@ -320,16 +331,6 @@ final class WenxiHostViewController: UIViewController {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         wenxiStep("vc attached")
-
-        wenxiStep("run engine")
-        let runResult = "main".withCString { c_run_engine(enginePointer, $0) }
-        if runResult == 0 {
-            // FlutterViewController 初始化时可能已启动引擎，
-            // 重复 run 返回 NO 不一定是失败，只记录不遮挡页面。
-            wenxiStep("run engine returned NO: \(wenxiLastError())")
-        } else {
-            wenxiStep("engine running")
-        }
     }
 
     private static func findTabBar(in root: UIView?) -> UITabBar? {
