@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dlfcn.h>
 
 // v0.2.2 hardening:
 // - wx_msg1 actually passes its argument (the source package dropped it;
@@ -24,6 +25,36 @@ static void wx_set_error(NSString *message) {
 
 const char *wenxi_last_error(void) {
     return gWenxiLastError ? [gWenxiLastError UTF8String] : NULL;
+}
+
+// v0.2.4: Dart native assets (objective_c, used by path_provider /
+// shared_preferences foundation) are dlopen'ed by the VM with the relative
+// path "objective_c.framework/objective_c" from NativeAssetsManifest.json.
+// Inside the nested plugin layout that relative lookup can miss, and the
+// first getApplicationSupportDirectory() in AppServices.open then throws a
+// generic error -> Dart "启动恢复" page. Preloading the framework by its
+// full path puts the image in the process so the VM's dlopen finds the
+// already-loaded library.
+int wenxi_preload_library(const char *path) {
+    if (!path) return 0;
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (!handle) {
+        const char *err = dlerror();
+        wx_set_error([NSString stringWithFormat:@"预加载 %s 失败：%s",
+                      path, err ?: "unknown"]);
+        return 0;
+    }
+    NSLog(@"[WenxiGnoixPlugin] preloaded %s", path);
+    return 1;
+}
+
+// Which registration path was taken: "delegate" (original AppDelegate,
+// native channels present), "fallback" (GeneratedPluginRegistrant only),
+// or "already". Surfaced in the startup log for diagnosis.
+static NSString *gWenxiRegistrationMode = @"none";
+
+const char *wenxi_registration_mode(void) {
+    return [gWenxiRegistrationMode UTF8String];
 }
 
 static id wx_msg0(id obj, const char *selName) {
@@ -66,6 +97,65 @@ void *wenxi_create_app_delegate(void) {
 }
 
 static BOOL gWenxiPluginsRegistered = NO;
+static id gWenxiFallbackChannel = nil;
+
+// Fallback only: if the original AppDelegate path is unavailable, the Dart
+// side still calls com.asterlink.app/native during startup
+// (restoreAppleStorage -> "restoreStorage", uncaught). Without a handler
+// that is a MissingPluginException and the app lands on the Dart startup
+// recovery page. Register a minimal handler for the storage methods so
+// startup can proceed; download-core methods remain unimplemented.
+static void wx_register_fallback_native_channel(id engine) {
+    @try {
+        Class channelClass = NSClassFromString(@"FlutterMethodChannel");
+        SEL factory = sel_registerName("methodChannelWithName:binaryMessenger:");
+        SEL messengerSel = sel_registerName("binaryMessenger");
+        if (!channelClass || ![channelClass respondsToSelector:factory] ||
+            ![engine respondsToSelector:messengerSel]) {
+            return;
+        }
+        id messenger = wx_msg0(engine, "binaryMessenger");
+        if (!messenger) return;
+        id channel = ((id (*)(id, SEL, id, id))objc_msgSend)(
+            (id)channelClass, factory, @"com.asterlink.app/native", messenger);
+        if (!channel) return;
+        void (^handler)(id, void (^)(id)) = ^(id call, void (^result)(id)) {
+            NSString *method = nil;
+            NSDictionary *args = nil;
+            @try {
+                method = wx_msg0(call, "method");
+                id rawArgs = wx_msg0(call, "arguments");
+                if ([rawArgs isKindOfClass:[NSDictionary class]]) args = rawArgs;
+            } @catch (NSException *e) {
+            }
+            if ([method isEqualToString:@"restoreStorage"]) {
+                result(@{@"paths" : @{}, @"home" : NSHomeDirectory()});
+            } else if ([method isEqualToString:@"resolveDirectory"]) {
+                result(args[@"path"] ?: NSHomeDirectory());
+            } else if ([method isEqualToString:@"freeSpace"]) {
+                NSString *path = args[@"path"] ?: NSHomeDirectory();
+                NSDictionary *attrs =
+                    [[NSFileManager defaultManager] attributesOfFileSystemForPath:path error:nil];
+                result(@{@"bytes" : attrs[NSFileSystemFreeSize] ?: @(-1)});
+            } else if ([method isEqualToString:@"storageVolume"] ||
+                       [method isEqualToString:@"createHardLink"]) {
+                result(nil);
+            } else {
+                // FlutterMethodNotImplemented is an extern constant in
+                // Flutter.framework, not a class.
+                void *symbol = dlsym(RTLD_DEFAULT, "FlutterMethodNotImplemented");
+                result(symbol ? *(id *)symbol : nil);
+            }
+        };
+        SEL setHandler = sel_registerName("setMethodCallHandler:");
+        ((void (*)(id, SEL, id))objc_msgSend)(channel, setHandler, handler);
+        gWenxiFallbackChannel = channel;
+        NSLog(@"[WenxiGnoixPlugin] fallback native channel registered");
+    } @catch (NSException *e) {
+        wx_set_error([NSString stringWithFormat:@"兜底原生渠道注册异常：%@ %@",
+                      e.name, e.reason ?: @""]);
+    }
+}
 
 // 兜底：直接用 GeneratedPluginRegistrant 注册全部 Flutter 插件。
 // FlutterEngine 本身 conforms to FlutterPluginRegistry。
@@ -90,6 +180,7 @@ void *wenxi_setup_flutter_bridge(void *engine, void *delegate) {
         return NULL;
     }
     if (gWenxiPluginsRegistered) {
+        gWenxiRegistrationMode = @"already";
         NSLog(@"[WenxiGnoixPlugin] 插件已注册过，跳过重复注册");
         return (__bridge_retained void *)[[NSObject alloc] init];
     }
@@ -119,11 +210,15 @@ void *wenxi_setup_flutter_bridge(void *engine, void *delegate) {
             [(__bridge id)delegate respondsToSelector:setup]) {
             ((void (*)(id, SEL, id))objc_msgSend)((__bridge id)delegate, setup, bridge);
             gWenxiPluginsRegistered = YES;
+            gWenxiRegistrationMode = @"delegate";
             return (__bridge_retained void *)bridge;
         }
-        // 兜底路径：至少把 Flutter 插件注册上，原生渠道可能不可用。
+        // 兜底路径：至少把 Flutter 插件注册上，并补一个最小原生渠道，
+        // 否则 Dart 启动期 restoreStorage 调用会 MissingPluginException。
         if (wx_register_plugins_fallback((__bridge id)engine)) {
+            wx_register_fallback_native_channel((__bridge id)engine);
             gWenxiPluginsRegistered = YES;
+            gWenxiRegistrationMode = @"fallback";
             return (__bridge_retained void *)[[NSObject alloc] init];
         }
         return NULL;
