@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/build-swiftui.yml'
 
 permissions:
   contents: write
@@ -35,18 +37,20 @@ jobs:
           sed -i '' 's/((id (\*)(id, SEL, id))objc_msgSend)(obj, sel);/((id (*)(id, SEL, id))objc_msgSend)(obj, sel, arg);/' Sources/ObjCShim.m
           sed -i '' 's/(id)delegate/(__bridge id)delegate/g' Sources/ObjCShim.m
           grep -n "objc_msgSend)(obj, sel, arg" Sources/ObjCShim.m
+          cp "$GITHUB_WORKSPACE/convert_runner.py" scripts/convert_runner.py
           set -o pipefail
           bash scripts/build.sh 2>&1 | tee /tmp/build.log
-          cp dist/wenxi.gnoixplugin "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
-          ls -lh "$GITHUB_WORKSPACE/wenxi.gnoixplugin"
+          grep -n "segment-index patches" /tmp/build.log
+          cp dist/wenxi.gnoixplugin "$GITHUB_WORKSPACE/wenxi-original.gnoixplugin"
+          ls -lh "$GITHUB_WORKSPACE/wenxi-original.gnoixplugin"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wenxi.gnoixplugin
-          path: wenxi.gnoixplugin
+          name: wenxi-original.gnoixplugin
+          path: wenxi-original.gnoixplugin
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.0 wenxi.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi plugin v0.2.0"
+          gh release create v0.2.1 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --title "Wenxi original IPA wrapper v0.2.1" || gh release upload v0.2.1 wenxi-original.gnoixplugin --repo "$GITHUB_REPOSITORY" --clobber
